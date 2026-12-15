@@ -5,6 +5,7 @@ import {
   type AgentThread,
   agentToolProperties,
   handoffSettings,
+  modelLabel,
   toolOutcome,
 } from "./ProviderDimensions.ts";
 
@@ -71,6 +72,42 @@ it("reports custom models as custom:<driver> and never instance names", () => {
       targetModel: undefined,
     },
   ]);
+});
+
+it("reports a name outside the bundled catalog only from a vendor list it can trust", () => {
+  const label = (driver: string, overrides: Partial<ServerProvider>) =>
+    modelLabel(
+      [{ ...provider(driver, driver, [{ slug: "acme-private", isCustom: false }]), ...overrides }],
+      driver,
+      "acme-private",
+    );
+  // Claude, Codex and Antigravity lists can hold a gateway's or a deployment's own names.
+  for (const driver of ["claudeAgent", "codex", "antigravity"]) {
+    expect(label(driver, { status: "ready" })).toBe(`custom:${driver}`);
+  }
+  expect(label("cursor", { status: "ready" })).toBe("acme-private");
+  // Another driver's list says nothing about this model.
+  expect(
+    modelLabel(
+      [
+        {
+          ...provider("kiro", "kiro", [{ slug: "acme-private", isCustom: false }]),
+          status: "ready",
+        },
+      ],
+      "codex",
+      "acme-private",
+    ),
+  ).toBe("custom:codex");
+  // After a failed probe the registry keeps earlier models.
+  expect(label("cursor", { status: "error" })).toBe("custom:cursor");
+  expect(label("cursor", { status: "ready", modelsIncomplete: true })).toBe("custom:cursor");
+  expect(
+    label("cursor", {
+      status: "ready",
+      auth: { status: "authenticated", endpoint: "https://cursor.acme.test" },
+    }),
+  ).toBe("custom:cursor");
 });
 
 it("reports only identifier-shaped failure codes and known delivery values", () => {
